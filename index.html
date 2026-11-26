@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review Dashboard</title>
+<style>
+  :root {
+    --bg: #f6f8fa; --card: #fff; --border: #d0d7de; --muted: #57606a; --text: #1f2328;
+    --accent: #0969da; --good: #1a7f37; --bad: #cf222e; --warn: #9a6700; --chip-on: #ddf4ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0d1117; --card: #161b22; --border: #30363d; --muted: #8b949e; --text: #e6edf3;
+            --accent: #58a6ff; --good: #3fb950; --bad: #f85149; --warn: #d29922; --chip-on: #12304d; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--text); }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 12px 20px;
+           background: var(--card); border-bottom: 1px solid var(--border); }
+  header h1 { font-size: 18px; margin: 0; }
+  main { padding: 16px 20px; max-width: 1500px; margin: 0 auto; }
+  input, select, button { font: inherit; padding: 5px 8px; border: 1px solid var(--border);
+         border-radius: 6px; background: var(--card); color: var(--text); }
+  button { cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .spacer { flex: 1; }
+  .muted { color: var(--muted); }
+  #tokenBox { display: none; max-width: 640px; margin: 40px auto; padding: 20px; background: var(--card);
+              border: 1px solid var(--border); border-radius: 8px; }
+  #tokenBox input { width: 100%; margin: 8px 0; }
+  .filters { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-bottom: 8px; }
+  .filters label, .section-head label { display: inline-flex; gap: 4px; align-items: center; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+  .chips .chips-label { font-size: 12px; color: var(--muted); min-width: 56px; }
+  .chip { padding: 2px 10px; border-radius: 14px; font-size: 12px; }
+  .chip[aria-pressed="true"] { background: var(--chip-on); border-color: var(--accent); color: var(--accent); }
+  .chip .n { color: var(--muted); margin-left: 4px; }
+  .chip.clear { border-style: dashed; color: var(--muted); }
+  #status { margin: 8px 0; min-height: 20px; }
+  #error { color: var(--bad); white-space: pre-wrap; }
+  section { margin-bottom: 28px; }
+  .section-head { display: flex; flex-wrap: wrap; gap: 14px; align-items: baseline; }
+  section h2 { font-size: 16px; margin: 0 0 4px; }
+  .excluded { font-size: 12px; margin-bottom: 6px; }
+  table { width: 100%; border-collapse: collapse; background: var(--card);
+          border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); user-select: none; white-space: nowrap; }
+  th.sortable { cursor: pointer; }
+  th.sortable:hover { color: var(--text); }
+  tr:last-child td { border-bottom: 0; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .score { font-weight: 600; cursor: help; border-bottom: 1px dotted var(--muted); }
+  .tag { display: inline-block; padding: 0 6px; border-radius: 10px; font-size: 11px;
+         border: 1px solid var(--border); margin-left: 4px; }
+  .tag.bad { color: var(--bad); border-color: var(--bad); }
+  .tag.good { color: var(--good); border-color: var(--good); }
+  .tag.warn { color: var(--warn); border-color: var(--warn); }
+  .tag.label { color: var(--accent); border-color: var(--accent); }
+  td .approver { margin: 0 4px 2px 0; margin-left: 0; display: inline-block; }
+  .empty { padding: 16px; text-align: center; }
+  #tooltip { position: fixed; z-index: 10; display: none; pointer-events: none; padding: 8px 10px;
+             background: #1f2328; color: #fff; border-radius: 6px; font-size: 12px; white-space: pre;
+             font-family: ui-monospace, SFMono-Regular, Menlo, monospace; box-shadow: 0 4px 14px rgba(0,0,0,.3); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Review Dashboard</h1>
+  <span id="teamLabel" class="muted"></span>
+  <span class="spacer"></span>
+  <span id="fetchedAt" class="muted"></span>
+  <button id="refreshBtn" class="primary">Refresh</button>
+  <button id="logoutBtn" title="Remove token from this browser">Change token</button>
+</header>
+
+<div id="tokenBox">
+  <h2>GitHub token</h2>
+  <p>Paste a personal access token. It is stored only in this browser's <code>localStorage</code>
+     and sent only to <code>api.github.com</code>.</p>
+  <ul class="muted">
+    <li>Classic PAT with scopes <code>repo</code> and <code>read:org</code></li>
+    <li>For private repos: authorize the token for SAML SSO (Configure SSO &rarr; Authorize)</li>
+    <li>Quick option: run <code>gh auth token</code> in a terminal and paste the result</li>
+  </ul>
+  <input id="tokenInput" type="password" placeholder="ghp_... / gho_..." autocomplete="off">
+  <button id="saveTokenBtn" class="primary">Save &amp; load</button>
+</div>
+
+<main id="app" hidden>
+  <div class="filters">
+    <label><input type="checkbox" autocomplete="off" id="fBots" checked> Hide bots</label>
+    <label><input type="checkbox" autocomplete="off" id="fWip" checked> Hide WIP titles</label>
+    <input id="fText" type="search" placeholder="Search title / author / repo / approver" size="38">
+  </div>
+  <div class="chips" id="repoChips"></div>
+  <div id="status" class="muted"></div>
+  <div id="error"></div>
+
+  <section>
+    <div class="section-head">
+      <h2 id="mineTitle">Our PRs awaiting review</h2>
+      <label class="muted"><input type="checkbox" autocomplete="off" id="mineStale"> <span class="staleLabel"></span></label>
+      <label class="muted"><input type="checkbox" autocomplete="off" id="mineReviewed" checked> Show approved / changes requested</label>
+    </div>
+    <div class="chips" id="memberChips"></div>
+    <div class="excluded muted" id="mineExcluded"></div>
+    <div id="mineTable"></div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <h2 id="incomingTitle">Awaiting our review</h2>
+      <label class="muted"><input type="checkbox" autocomplete="off" id="incomingStale" checked> <span class="staleLabel"></span></label>
+      <label class="muted"><input type="checkbox" autocomplete="off" id="incomingReviewed"> Show approved / changes requested</label>
+    </div>
+    <div class="excluded muted" id="incomingExcluded"></div>
+    <div id="incomingTable"></div>
+  </section>
+</main>
+<div id="tooltip"></div>
+
+<script src="config.js"></script>
+<script src="lib.js"></script>
+<script>
+(() => {
+  const RD = globalThis.ReviewDashboard;
+  const params = new URLSearchParams(location.search);
+  const config = {
+    ...globalThis.REVIEW_CONFIG,
+    ...(params.get('org') && { org: params.get('org') }),
+    ...(params.get('team') && { team: params.get('team') }),
+  };
+  const TOKEN_KEY = 'review-dashboard-token';
+  const $ = (id) => document.getElementById(id);
+
+  let data = null; // { incoming, mine, members, fetchedAt }
+  const selectedRepos = new Set();
+  const selectedMembers = new Set();
+  const sortState = { incoming: { key: 'score', dir: -1 }, mine: { key: 'score', dir: -1 } };
+
+  $('teamLabel').textContent = `${config.org}/${config.team}`;
+  for (const n of document.querySelectorAll('.staleLabel')) {
+    n.textContent = `Hide stale (${config.staleDays}+ days)`;
+  }
+  document.title = `Review Dashboard - ${config.team}`;
+
+  // ---- tiny DOM helper (always textContent, never innerHTML) ----
+  function el(tag, props = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === 'class') node.className = v;
+      else if (k === 'text') node.textContent = v;
+      else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+      else node.setAttribute(k, v);
+    }
+    for (const c of children) if (c) node.append(c);
+    return node;
+  }
+
+  // ---- token / loading ----
+  const getToken = () => localStorage.getItem(TOKEN_KEY);
+
+  function showTokenBox() {
+    $('tokenBox').style.display = 'block';
+    $('app').hidden = true;
+  }
+
+  async function load() {
+    const token = getToken();
+    if (!token) return showTokenBox();
+    $('tokenBox').style.display = 'none';
+    $('app').hidden = false;
+    $('error').textContent = '';
+    $('refreshBtn').disabled = true;
+    try {
+      data = await RD.fetchDashboard({
+        org: config.org, team: config.team, token,
+        onProgress: (m) => { $('status').textContent = m; },
+      });
+      $('status').textContent = '';
+      $('fetchedAt').textContent = `Updated ${new Date(data.fetchedAt).toLocaleTimeString()}`;
+      // drop selections that no longer exist
+      const repos = new Set([...data.incoming, ...data.mine].map((p) => p.repo));
+      for (const r of [...selectedRepos]) if (!repos.has(r)) selectedRepos.delete(r);
+      render();
+    } catch (e) {
+      $('status').textContent = '';
+      $('error').textContent = e.message;
+      if (e.status === 401) { localStorage.removeItem(TOKEN_KEY); showTokenBox(); }
+    } finally {
+      $('refreshBtn').disabled = false;
+    }
+  }
+
+  // ---- chips ----
+  function chip(label, count, pressed, onclick) {
+    const c = el('button', { class: 'chip', type: 'button', 'aria-pressed': String(pressed), onclick },
+      el('span', { text: label }));
+    if (count != null) c.append(el('span', { class: 'n', text: String(count) }));
+    return c;
+  }
+
+  function toggle(set, value) {
+    if (set.has(value)) set.delete(value); else set.add(value);
+    render();
+  }
+
+  function renderRepoChips() {
+    const counts = new Map();
+    for (const p of [...data.incoming, ...data.mine]) counts.set(p.repo, (counts.get(p.repo) ?? 0) + 1);
+    const repos = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    const nodes = [el('span', { class: 'chips-label', text: 'Repos' })];
+    for (const [repo, n] of repos) {
+      nodes.push(chip(repo.split('/')[1] ?? repo, n, selectedRepos.has(repo), () => toggle(selectedRepos, repo)));
+    }
+    if (selectedRepos.size) {
+      nodes.push(el('button', { class: 'chip clear', type: 'button', text: 'clear',
+        onclick: () => { selectedRepos.clear(); render(); } }));
+    }
+    $('repoChips').replaceChildren(...nodes);
+  }
+
+  function renderMemberChips() {
+    const counts = new Map();
+    for (const p of data.mine) counts.set(p.author.toLowerCase(), (counts.get(p.author.toLowerCase()) ?? 0) + 1);
+    const nodes = [el('span', { class: 'chips-label', text: 'Team' })];
+    for (const m of [...data.members].sort((a, b) => a.localeCompare(b))) {
+      nodes.push(chip(m, counts.get(m.toLowerCase()) ?? 0, selectedMembers.has(m), () => toggle(selectedMembers, m)));
+    }
+    if (selectedMembers.size) {
+      nodes.push(el('button', { class: 'chip clear', type: 'button', text: 'clear',
+        onclick: () => { selectedMembers.clear(); render(); } }));
+    }
+    $('memberChips').replaceChildren(...nodes);
+  }
+
+  // ---- table rendering ----
+  const COLUMNS = [
+    { key: 'score', label: 'Score', num: true },
+    { key: 'age', label: 'Waiting', num: true },
+    { key: 'title', label: 'PR' },
+    { key: 'repo', label: 'Repo' },
+    { key: 'author', label: 'Author' },
+    { key: 'approvers', label: 'Approved by' },
+    { key: 'size', label: 'Size', num: true },
+    { key: 'ci', label: 'CI' },
+  ];
+
+  const sortValue = (row, key) => ({
+    score: row.total,
+    age: new Date(row.pr.createdAt).getTime() * -1, // older = bigger wait
+    title: row.pr.title.toLowerCase(),
+    repo: row.pr.repo,
+    author: row.pr.author.toLowerCase(),
+    approvers: row.pr.approvers.length,
+    size: row.pr.additions + row.pr.deletions,
+    ci: row.pr.ci ?? '',
+  }[key]);
+
+  function currentFilters(name) {
+    return {
+      hideBots: $('fBots').checked,
+      hideWip: $('fWip').checked,
+      hideStale: $(`${name}Stale`).checked,
+      showReviewed: $(`${name}Reviewed`).checked,
+      repos: [...selectedRepos],
+      authors: name === 'mine' ? [...selectedMembers] : [],
+      text: $('fText').value,
+    };
+  }
+
+  function renderSection(name, prs, incoming) {
+    const now = Date.now();
+    const filters = currentFilters(name);
+    // search also matches approvers; handled here so lib stays simple
+    const text = filters.text.trim().toLowerCase();
+    const { visible, excluded } = RD.applyFilters(prs, config, { ...filters, text: '' }, now);
+    const rows = visible
+      .filter((pr) => !text ||
+        `${pr.title} ${pr.author} ${pr.repo} ${pr.approvers.join(' ')}`.toLowerCase().includes(text))
+      .map((pr) => {
+        const parts = RD.scoreParts(pr, config, { incoming, now });
+        return { pr, parts, total: Object.values(parts).reduce((a, b) => a + b, 0) };
+      });
+    const { key, dir } = sortState[name];
+    rows.sort((a, b) => {
+      const x = sortValue(a, key), y = sortValue(b, key);
+      return (x < y ? -1 : x > y ? 1 : 0) * dir;
+    });
+
+    $(`${name}Title`).textContent =
+      `${incoming ? 'Awaiting our review' : 'Our PRs awaiting review'} (${rows.length})`;
+    $(`${name}Excluded`).textContent =
+      `Excluded: approved ${excluded.approved}, changes requested ${excluded.changesRequested}, ` +
+      `WIP ${excluded.wip}, bots ${excluded.bots}, stale ${excluded.stale}`;
+
+    const container = $(`${name}Table`);
+    if (!rows.length) {
+      container.replaceChildren(el('div', { class: 'empty muted', text: 'Nothing here.' }));
+      return;
+    }
+    const head = el('tr', {}, ...COLUMNS.map((c) => {
+      const arrow = sortState[name].key === c.key ? (sortState[name].dir < 0 ? ' ▼' : ' ▲') : '';
+      return el('th', {
+        class: `sortable${c.num ? ' num' : ''}`, text: c.label + arrow,
+        onclick: () => {
+          const s = sortState[name];
+          if (s.key === c.key) s.dir *= -1; else { s.key = c.key; s.dir = -1; }
+          render();
+        },
+      });
+    }));
+    container.replaceChildren(el('table', {}, el('thead', {}, head),
+      el('tbody', {}, ...rows.map((r) => renderRow(r, now)))));
+  }
+
+  function tooltipText(parts, total, pr) {
+    const fmt = (n) => (n > 0 ? `+${n}` : `${n}`);
+    return [
+      `label     ${fmt(parts.label).padStart(4)}   ${pr.labels.join(', ') || '-'}`,
+      `age       ${fmt(parts.age).padStart(4)}   ${RD.formatAge(pr)} open`,
+      `size      ${fmt(parts.size).padStart(4)}   +${pr.additions} / -${pr.deletions}`,
+      `ci        ${fmt(parts.ci).padStart(4)}   ${pr.ci ?? 'none'}`,
+      `conflict  ${fmt(parts.conflict).padStart(4)}   ${pr.mergeable}`,
+      `incoming  ${fmt(parts.incoming).padStart(4)}`,
+      '-------------',
+      `total     ${String(total).padStart(4)}`,
+    ].join('\n');
+  }
+
+  function renderRow({ pr, parts, total }, now) {
+    const tip = tooltipText(parts, total, pr);
+    const scoreEl = el('span', { class: 'score', text: String(total) });
+    scoreEl.addEventListener('mouseenter', () => showTip(scoreEl, tip));
+    scoreEl.addEventListener('mouseleave', hideTip);
+
+    const titleCell = el('td', {}, el('a', { href: pr.url, target: '_blank', rel: 'noopener', text: pr.title }));
+    for (const l of pr.labels) {
+      if (config.labelWeights[l.toLowerCase()]) titleCell.append(el('span', { class: 'tag label', text: l }));
+    }
+    if (pr.mergeable === 'CONFLICTING') titleCell.append(el('span', { class: 'tag bad', text: 'conflict' }));
+    if (pr.isBot) titleCell.append(el('span', { class: 'tag', text: 'bot' }));
+    if (pr.reviewDecision === 'APPROVED') titleCell.append(el('span', { class: 'tag good', text: 'approved' }));
+    if (pr.reviewDecision === 'CHANGES_REQUESTED') titleCell.append(el('span', { class: 'tag bad', text: 'changes requested' }));
+
+    const approversCell = el('td', {}, ...pr.approvers.map((a) =>
+      el('span', { class: 'tag good approver', text: `✓ ${a}` })));
+
+    const ciClass = { SUCCESS: 'good', FAILURE: 'bad', ERROR: 'bad', PENDING: 'warn', EXPECTED: 'warn' }[pr.ci] ?? '';
+    return el('tr', {},
+      el('td', { class: 'num' }, scoreEl),
+      el('td', { class: 'num', text: RD.formatAge(pr, now) }),
+      titleCell,
+      el('td', { text: pr.repo.split('/')[1] ?? pr.repo, title: pr.repo }),
+      el('td', { text: pr.author }),
+      approversCell,
+      el('td', { class: 'num', text: `+${pr.additions} −${pr.deletions}` }),
+      el('td', {}, el('span', { class: `tag ${ciClass}`, text: pr.ci ?? '-' })),
+    );
+  }
+
+  function showTip(target, text) {
+    const tip = $('tooltip');
+    tip.textContent = text;
+    tip.style.display = 'block';
+    const r = target.getBoundingClientRect();
+    tip.style.left = `${Math.min(r.right + 8, window.innerWidth - tip.offsetWidth - 8)}px`;
+    tip.style.top = `${Math.max(8, Math.min(r.top, window.innerHeight - tip.offsetHeight - 8))}px`;
+  }
+  function hideTip() { $('tooltip').style.display = 'none'; }
+
+  function render() {
+    if (!data) return;
+    renderRepoChips();
+    renderMemberChips();
+    renderSection('mine', data.mine, false);
+    renderSection('incoming', data.incoming, true);
+  }
+
+  // ---- events ----
+  $('saveTokenBtn').addEventListener('click', () => {
+    const v = $('tokenInput').value.trim();
+    if (!v) return;
+    localStorage.setItem(TOKEN_KEY, v);
+    $('tokenInput').value = '';
+    load();
+  });
+  $('tokenInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('saveTokenBtn').click(); });
+  $('logoutBtn').addEventListener('click', () => { localStorage.removeItem(TOKEN_KEY); data = null; showTokenBox(); });
+  $('refreshBtn').addEventListener('click', load);
+  for (const id of ['fBots', 'fWip', 'mineStale', 'incomingStale', 'mineReviewed', 'incomingReviewed']) $(id).addEventListener('change', render);
+  $('fText').addEventListener('input', render);
+
+  load();
+})();
+</script>
+</body>
+</html>
